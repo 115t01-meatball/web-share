@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>國小段考大屏互動看板</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入圓潤清晰的繁體中文字型 Noto Sans TC 與 Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        /* 基礎字體與護眼柔和背景 */
+        body {
+            font-family: 'Noto Sans TC', 'Inter', "Microsoft JhengHei", "PingFang TC", sans-serif;
+            background: linear-gradient(135deg, #F7F9FB 0%, #EEF3F7 50%, #F4F7F5 100%);
+            color: #1E293B;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* 數位時間等寬字體，避免秒數跳動時左右晃動 */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* 指針時鐘平滑過渡與陰影 */
+        .clock-shadow {
+            box-shadow: 
+                0 20px 45px -12px rgba(15, 23, 42, 0.08),
+                0 4px 16px -4px rgba(15, 23, 42, 0.04),
+                inset 0 2px 6px rgba(255, 255, 255, 0.9);
+        }
+
+        /* 隱藏捲軸但保留滾動功能（日程表項目較多時使用） */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: rgba(148, 163, 184, 0.4);
+            border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background-color: rgba(148, 163, 184, 0.7);
+        }
+
+        /* 進行中狀態的柔和呼吸光暈 */
+        @keyframes softPulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(0.92); }
+        }
+        .status-dot-pulse {
+            animation: softPulse 2.4s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="min-h-screen lg:h-screen flex flex-col justify-between">
+
+    <!-- 頂部資訊列：考試標題 與 出缺席狀況 -->
+    <header class="w-full px-4 sm:px-8 py-4 bg-white/85 backdrop-blur-md border-b border-slate-200/80 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3 z-10">
+        <!-- 左側：此次考試標題 -->
+        <div class="flex items-center gap-3 text-center md:text-left">
+            <div class="w-3 h-8 rounded-full bg-sky-500 hidden sm:block"></div>
+            <div>
+                <h1 id="display-exam-title" class="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-slate-800">
+                    113學年度第一學期 第一次定期評量
+                </h1>
+            </div>
+        </div>
+
+        <!-- 右側：應到、實到、缺考座號 -->
+        <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-base sm:text-lg lg:text-xl font-bold">
+            <div class="px-4 py-2 rounded-2xl bg-slate-100 text-slate-700 border border-slate-200/70 flex items-center gap-2">
+                <span class="text-slate-500 text-sm sm:text-base font-medium">應到</span>
+                <span id="display-total" class="text-slate-900 tabular-nums">28</span>
+                <span class="text-slate-500 text-sm sm:text-base font-medium">人</span>
+            </div>
+            <div class="px-4 py-2 rounded-2xl bg-emerald-50 text-emerald-800 border border-emerald-200/80 flex items-center gap-2">
+                <span class="text-emerald-600 text-sm sm:text-base font-medium">實到</span>
+                <span id="display-present" class="text-emerald-900 tabular-nums">28</span>
+                <span class="text-emerald-600 text-sm sm:text-base font-medium">人</span>
+            </div>
+            <div class="px-4 py-2 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200/80 flex items-center gap-2">
+                <span class="text-amber-700 text-sm sm:text-base font-medium">缺考座號</span>
+                <span id="display-absent" class="text-amber-950 font-extrabold">無</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要內容區：左側時鐘與目前狀態 ／ 右側今日考試日程表 -->
+    <main class="flex-1 w-full max-w-[1800px] mx-auto px-4 sm:px-8 py-5 lg:py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 overflow-y-auto lg:overflow-hidden">
+        
+        <!-- 左側區塊 (佔 6 欄)：指針時鐘 + 數位時鐘 + 目前時段狀態 -->
+        <section class="lg:col-span-6 bg-white/90 rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 flex flex-col items-center justify-center gap-6 relative">
+            
+            <!-- 模擬時間提示標籤（僅在教師開啟模擬測試時顯示） -->
+            <div id="sim-badge" class="hidden absolute top-4 left-4 px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-xs sm:text-sm font-bold border border-purple-200">
+                ⏱ 模擬時間預覽中
+            </div>
+
+            <!-- 指針式時鐘 (SVG 向量繪製，任何大屏尺寸皆清晰銳利) -->
+            <div class="w-64 h-64 sm:w-80 sm:h-80 xl:w-[360px] xl:h-[360px] rounded-full bg-white clock-shadow border-[10px] border-slate-100 flex items-center justify-center relative">
+                <svg id="analog-clock-svg" viewBox="0 0 400 400" class="w-full h-full">
+                    <!-- 鐘面底色 -->
+                    <circle cx="200" cy="200" r="192" fill="#FFFFFF" />
+                    
+                    <!-- 刻度與數字群組 (由 JS 動態精準生成) -->
+                    <g id="clock-marks-and-numbers"></g>
+
+                    <!-- 時針 -->
+                    <line id="svg-hour-hand" x1="200" y1="215" x2="200" y2="105" 
+                          stroke="#1E293B" stroke-width="11" stroke-linecap="round" />
+                    
+                    <!-- 分針 -->
+                    <line id="svg-minute-hand" x1="200" y1="220" x2="200" y2="62" 
+                          stroke="#334155" stroke-width="7.5" stroke-linecap="round" />
+                    
+                    <!-- 秒針 -->
+                    <g id="svg-second-group">
+                        <line x1="200" y1="232" x2="200" y2="48" 
+                              stroke="#F97316" stroke-width="3.5" stroke-linecap="round" />
+                        <circle cx="200" cy="232" r="5" fill="#F97316" />
+                    </g>
+
+                    <!-- 中心軸點 -->
+                    <circle cx="200" cy="200" r="10" fill="#1E293B" />
+                    <circle cx="200" cy="200" r="4" fill="#FFFFFF" />
+                </svg>
+            </div>
+
+            <!-- 數位時鐘與日期 -->
+            <div class="text-center">
+                <div class="flex items-baseline justify-center gap-3">
+                    <span id="digital-period" class="text-xl sm:text-2xl font-bold text-slate-400">上午</span>
+                    <div id="digital-clock" class="text-5xl sm:text-6xl xl:text-7xl font-black text-slate-800 tracking-wider tabular-nums">
+                        08:40:00
+                    </div>
+                </div>
+                <div id="digital-date" class="mt-1 text-base sm:text-lg font-medium text-slate-400">
+                    今天是 11月24日 星期二
+                </div>
+            </div>
+
+            <!-- 目前時段狀態卡片 (無倒數、無進度條，僅顯示目前科目與起訖時間) -->
+            <div id="current-status-card" class="w-full max-w-xl rounded-2xl px-6 py-4 bg-amber-50 border-2 border-amber-300/90 text-center transition-all duration-300">
+                <div class="flex items-center justify-center gap-2 mb-1">
+                    <span id="current-status-dot" class="w-3 h-3 rounded-full bg-amber-500 status-dot-pulse"></span>
+                    <span id="current-status-label" class="text-sm sm:text-base font-bold tracking-wider text-amber-700">
+                        現在進行中
+                    </span>
+                </div>
+                <div id="current-status-subject" class="text-3xl sm:text-4xl font-black text-slate-800">
+                    國語
+                </div>
+                <div id="current-status-time" class="mt-1 text-xl sm:text-2xl font-bold text-amber-800 tabular-nums">
+                    08:40 ～ 09:20
+                </div>
+            </div>
+        </section>
+
+        <!-- 右側區塊 (佔 6 欄)：永久呈現今日考試日程表 -->
+        <section class="lg:col-span-6 bg-white/90 rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 flex flex-col overflow-hidden">
+            <!-- 日程表標題列 -->
+            <div class="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center">
+                        <!-- 日曆小圖示 -->
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <rect x="3" y="4" width="18" height="18" rx="3" ry="3"></rect>
+                            <line x1="16" y1="2" x2="16" y2="6"></line>
+                            <line x1="8" y1="2" x2="8" y2="6"></line>
+                            <line x1="3" y1="10" x2="21" y2="10"></line>
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-2xl sm:text-3xl font-black text-slate-800">今日考試日程表</h2>
+                    </div>
+                </div>
+
+                <!-- 狀態圖例說明 -->
+                <div class="hidden sm:flex items-center gap-3 text-xs font-bold">
+                    <span class="flex items-center gap-1.5 text-slate-400">
+                        <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>已完成
+                    </span>
+                    <span class="flex items-center gap-1.5 text-amber-700">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>進行中
+                    </span>
+                    <span class="flex items-center gap-1.5 text-slate-600">
+                        <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>尚未開始
+                    </span>
+                </div>
+            </div>
+
+            <!-- 日程表列表容器 -->
+            <div id="schedule-list-container" class="flex-1 overflow-y-auto custom-scrollbar pr-1 space-y-3 flex flex-col justify-center">
+                <!-- 由 JavaScript 動態渲染所有考科與休息時段 -->
+            </div>
+        </section>
+    </main>
+
+    <!-- 隱藏式設定按鈕 (右下角半透明懸浮按鈕，滑鼠移入或觸控時清晰顯示) -->
+    <button onclick="openSettingsModal()" 
+            title="開啟教師設定選單"
+            aria-label="開啟教師設定選單"
+            class="fixed bottom-5 right-5 z-30 w-12 h-12 rounded-full bg-white/80 hover:bg-white text-slate-500 hover:text-sky-600 border border-slate-200/80 shadow-md opacity-35 hover:opacity-100 focus:opacity-100 transition-all duration-300 flex items-center justify-center cursor-pointer">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+    </button>
+
+    <!-- 隱藏式設定選單視窗 (Modal) -->
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            
+            <!-- Modal 標題列 -->
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-8 h-8 rounded-xl bg-sky-500 text-white flex items-center justify-center font-bold">⚙</span>
+                    <h2 class="text-xl font-black text-slate-800">段考看板設定</h2>
+                </div>
+                <button onclick="closeSettingsModal()" class="w-9 h-9 rounded-full hover:bg-slate-200/70 text-slate-500 flex items-center justify-center text-xl font-bold cursor-pointer">
+                    ✕
+                </button>
+            </div>
+
+            <!-- Modal 捲動內容區 -->
+            <div class="p-6 overflow-y-auto custom-scrollbar space-y-6">
+                
+                <!-- 1. 考試標題與人數資訊 -->
+                <div class="space-y-4">
+                    <h3 class="text-base font-extrabold text-sky-700 flex items-center gap-2">
+                        <span>一、基本資訊與出缺席</span>
+                    </h3>
+                    
+                    <div>
+                        <label class="block text-sm font-bold text-slate-600 mb-1">此次考試標題</label>
+                        <input type="text" id="input-title" 
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-500 focus:ring-2 focus:ring-sky-200 outline-none text-base font-bold text-slate-800"
+                               placeholder="例如：113學年度第一學期 第一次定期評量">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <!-- 應到人數 -->
+                        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+                            <label class="block text-xs font-bold text-slate-500 mb-1.5">應到人數</label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="adjustCount('input-total', -1)" class="w-9 h-9 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 font-black text-lg text-slate-700 cursor-pointer">-</button>
+                                <input type="number" id="input-total" min="0" max="99" class="w-full text-center py-1.5 rounded-xl border border-slate-300 font-black text-lg text-slate-800 bg-white">
+                                <button type="button" onclick="adjustCount('input-total', 1)" class="w-9 h-9 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 font-black text-lg text-slate-700 cursor-pointer">+</button>
+                            </div>
+                        </div>
+
+                        <!-- 實到人數 -->
+                        <div class="bg-emerald-50/60 p-3.5 rounded-2xl border border-emerald-200/80">
+                            <label class="block text-xs font-bold text-emerald-700 mb-1.5">實到人數</label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="adjustCount('input-present', -1)" class="w-9 h-9 rounded-xl bg-white border border-emerald-300 hover:bg-emerald-100 font-black text-lg text-emerald-800 cursor-pointer">-</button>
+                                <input type="number" id="input-present" min="0" max="99" class="w-full text-center py-1.5 rounded-xl border border-emerald-300 font-black text-lg text-emerald-900 bg-white">
+                                <button type="button" onclick="adjustCount('input-present', 1)" class="w-9 h-9 rounded-xl bg-white border border-emerald-300 hover:bg-emerald-100 font-black text-lg text-emerald-800 cursor-pointer">+</button>
+                            </div>
+                        </div>
+
+                        <!-- 缺考座號 -->
+                        <div class="bg-amber-50/60 p-3.5 rounded-2xl border border-amber-200/80">
+                            <label class="block text-xs font-bold text-amber-700 mb-1.5">缺考座號</label>
+                            <input type="text" id="input-absent" 
+                                   class="w-full px-3 py-1.5 rounded-xl border border-amber-300 focus:border-amber-500 outline-none font-bold text-base text-amber-950 bg-white h-[38px]"
+                                   placeholder="無 或 5, 12">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. 考科與休息時間設定 -->
+                <div class="space-y-3 pt-2 border-t border-slate-200">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-base font-extrabold text-sky-700">二、考科與休息時間表</h3>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="addScheduleRow('exam', '', '', '')" 
+                                    class="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-bold shadow-sm transition cursor-pointer">
+                                + 新增考科
+                            </button>
+                            <button type="button" onclick="addScheduleRow('break', '下課休息', '', '')" 
+                                    class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold shadow-sm transition cursor-pointer">
+                                + 新增休息時間
+                            </button>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-slate-500">
+                        提示：系統會自動依「開始時間」排序。若兩節考試之間未設定休息列，系統在該空檔也會自動顯示「下課休息時間」。
+                    </p>
+
+                    <div id="settings-schedule-list" class="space-y-2.5">
+                        <!-- 動態產生編輯列 -->
+                    </div>
+                </div>
+
+                <!-- 3. 教師預覽輔助（模擬時間測試） -->
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <div class="text-sm font-bold text-slate-700">考前畫面預覽（時間模擬）</div>
+                        <div class="text-xs text-slate-500">想提前確認「考試中」或「已完成」的變色效果，可暫時指定測試時間</div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="time" id="input-sim-time" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700">
+                        <button type="button" onclick="clearSimTime()" class="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer">
+                            恢復現在時間
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal 底部按鈕列 -->
+            <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <button type="button" onclick="resetToDefaultData()" 
+                        class="px-4 py-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 text-sm font-bold transition cursor-pointer">
+                    恢復預設範例
+                </button>
+                <div class="flex items-center gap-3">
+                    <button type="button" onclick="closeSettingsModal()" 
+                            class="px-5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-sm cursor-pointer">
+                        取消
+                    </button>
+                    <button type="button" onclick="saveAndApplySettings()" 
+                            class="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-md shadow-sky-200 cursor-pointer">
+                        儲存並套用
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 預設資料與狀態管理
+        // ==========================================
+        const DEFAULT_DATA = {
+            title: "113學年度第一學期 第一次定期評量",
+            total: 28,
+            present: 28,
+            absent: "無",
+            schedule: [
+                { type: "exam", name: "國語", start: "08:40", end: "09:20" },
+                { type: "break", name: "下課休息", start: "09:20", end: "09:35" },
+                { type: "exam", name: "數學", start: "09:35", end: "10:15" },
+                { type: "break", name: "下課休息", start: "10:15", end: "10:30" },
+                { type: "exam", name: "英語", start: "10:30", end: "11:10" }
+            ]
+        };
+
+        let appData = loadAppData();
+        let simulatedTimeStr = ""; // 若為空字串則使用系統真實時間
+
+        // 從 localStorage 讀取上次設定（若無則載入預設範例）
+        function loadAppData() {
+            try {
+                const saved = localStorage.getItem("elementary_exam_board_v2");
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed && Array.isArray(parsed.schedule)) {
+                        return parsed;
+                    }
+                }
+            } catch (e) {
+                console.warn("無法讀取本機儲存設定，使用預設值", e);
+            }
+            return JSON.parse(JSON.stringify(DEFAULT_DATA));
+        }
+
+        function persistAppData() {
+            try {
+                localStorage.setItem("elementary_exam_board_v2", JSON.stringify(appData));
+            } catch (e) {
+                console.warn("無法寫入本機儲存設定", e);
+            }
+        }
+
+        // ==========================================
+        // 2. 繪製 SVG 指針式時鐘刻度與 1~12 數字
+        // ==========================================
+        function buildClockFace() {
+            const container = document.getElementById("clock-marks-and-numbers");
+            if (!container) return;
+            container.innerHTML = "";
+
+            const cx = 200;
+            const cy = 200;
+
+            // 繪製 60 個分鐘與小時刻度
+            for (let i = 0; i < 60; i++) {
+                const isHour = i % 5 === 0;
+                const angleRad = (i * 6 - 90) * (Math.PI / 180);
+                const outerR = 180;
+                const innerR = isHour ? 162 : 171;
+
+                const x1 = cx + innerR * Math.cos(angleRad);
+                const y1 = cy + innerR * Math.sin(angleRad);
+                const x2 = cx + outerR * Math.cos(angleRad);
+                const y2 = cy + outerR * Math.sin(angleRad);
+
+                const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                line.setAttribute("x1", x1.toFixed(2));
+                line.setAttribute("y1", y1.toFixed(2));
+                line.setAttribute("x2", x2.toFixed(2));
+                line.setAttribute("y2", y2.toFixed(2));
+                line.setAttribute("stroke", isHour ? "#334155" : "#CBD5E1");
+                line.setAttribute("stroke-width", isHour ? "4.5" : "2");
+                line.setAttribute("stroke-linecap", "round");
+                container.appendChild(line);
+            }
+
+            // 繪製 1 ~ 12 清晰數字（方便國小學生閱讀）
+            for (let num = 1; num <= 12; num++) {
+                const angleRad = (num * 30 - 90) * (Math.PI / 180);
+                const numR = 134;
+                const x = cx + numR * Math.cos(angleRad);
+                const y = cy + numR * Math.sin(angleRad);
+
+                const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+                text.setAttribute("x", x.toFixed(2));
+                text.setAttribute("y", y.toFixed(2));
+                text.setAttribute("text-anchor", "middle");
+                text.setAttribute("dominant-baseline", "central");
+                text.setAttribute("fill", "#1E293B");
+                text.setAttribute("font-size", "28");
+                text.setAttribute("font-weight", "800");
+                text.setAttribute("font-family", "'Inter', 'Noto Sans TC', sans-serif");
+                text.textContent = num.toString();
+                container.appendChild(text);
+            }
+        }
+
+        // ==========================================
+        // 3. 時間計算與主畫面即時更新
+        // ==========================================
+        function timeToMinutes(timeStr) {
+            if (!timeStr || !timeStr.includes(":")) return 0;
+            const [h, m] = timeStr.split(":").map(Number);
+            return h * 60 + m;
+        }
+
+        function getCurrentDateObject() {
+            const now = new Date();
+            if (simulatedTimeStr && simulatedTimeStr.includes(":")) {
+                const [h, m] = simulatedTimeStr.split(":").map(Number);
+                now.setHours(h, m, now.getSeconds());
+            }
+            return now;
+        }
+
+        let lastRenderedMinuteKey = "";
+
+        function updateDashboard() {
+            const now = getCurrentDateObject();
+            const h = now.getHours();
+            const m = now.getMinutes();
+            const s = now.getSeconds();
+
+            // 1. 更新數位時間與日期
+            const periodText = h < 12 ? "上午" : "下午";
+            const digitalStr = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+            document.getElementById("digital-period").textContent = periodText;
+            document.getElementById("digital-clock").textContent = digitalStr;
+
+            const days = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+            document.getElementById("digital-date").textContent = 
+                `今天是 ${now.getMonth() + 1}月${now.getDate()}日 ${days[now.getDay()]}`;
+
+            // 2. 更新指針角度
+            const hourDeg = ((h % 12) + m / 60 + s / 3600) * 30;
+            const minDeg = (m + s / 60) * 6;
+            const secDeg = s * 6;
+
+            document.getElementById("svg-hour-hand").setAttribute("transform", `rotate(${hourDeg} 200 200)`);
+            document.getElementById("svg-minute-hand").setAttribute("transform", `rotate(${minDeg} 200 200)`);
+            document.getElementById("svg-second-group").setAttribute("transform", `rotate(${secDeg} 200 200)`);
+
+            // 3. 當分鐘數變化時，重新計算目前時段狀態與右側日程表顏色
+            const minuteKey = `${h}:${m}:${simulatedTimeStr}`;
+            if (minuteKey !== lastRenderedMinuteKey) {
+                lastRenderedMinuteKey = minuteKey;
+                renderStatusAndSchedule(h * 60 + m);
+            }
+        }
+
+        function renderStatusAndSchedule(nowMinutes) {
+            // 依開始時間排序
+            const sorted = [...appData.schedule].sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+            const examsOnly = sorted.filter(item => item.type === "exam");
+
+            let activeItem = null;
+            let nextExam = null;
+
+            for (const item of sorted) {
+                const startM = timeToMinutes(item.start);
+                const endM = timeToMinutes(item.end);
+                if (nowMinutes >= startM && nowMinutes < endM) {
+                    activeItem = item;
+                    break;
+                }
+            }
+
+            for (const exam of examsOnly) {
+                if (nowMinutes < timeToMinutes(exam.start)) {
+                    nextExam = exam;
+                    break;
+                }
+            }
+
+            // 更新左側「目前時段狀態卡片」
+            updateLeftStatusCard(activeItem, nextExam, examsOnly, nowMinutes);
+
+            // 更新右側「今日考試日程表」
+            renderRightScheduleList(sorted, nowMinutes);
+        }
+
+        function updateLeftStatusCard(activeItem, nextExam, examsOnly, nowMinutes) {
+            const card = document.getElementById("current-status-card");
+            const dot = document.getElementById("current-status-dot");
+            const label = document.getElementById("current-status-label");
+            const subject = document.getElementById("current-status-subject");
+            const timeRange = document.getElementById("current-status-time");
+
+            if (activeItem && activeItem.type === "exam") {
+                // 考試進行中（溫暖明亮琥珀色）
+                card.className = "w-full max-w-xl rounded-2xl px-6 py-4 bg-amber-50 border-2 border-amber-400 text-center transition-all duration-300 shadow-sm";
+                dot.className = "w-3 h-3 rounded-full bg-amber-500 status-dot-pulse";
+                label.className = "text-sm sm:text-base font-bold tracking-wider text-amber-700";
+                label.textContent = "考試進行中";
+                subject.className = "text-3xl sm:text-4xl font-black text-slate-800";
+                subject.textContent = activeItem.name;
+                timeRange.className = "mt-1 text-xl sm:text-2xl font-bold text-amber-800 tabular-nums";
+                timeRange.textContent = `${activeItem.start} ～ ${activeItem.end}`;
+            } else if (activeItem && activeItem.type === "break") {
+                // 表定下課休息中（清新薄荷綠）
+                card.className = "w-full max-w-xl rounded-2xl px-6 py-4 bg-emerald-50 border-2 border-emerald-400 text-center transition-all duration-300 shadow-sm";
+                dot.className = "w-3 h-3 rounded-full bg-emerald-500 status-dot-pulse";
+                label.className = "text-sm sm:text-base font-bold tracking-wider text-emerald-700";
+                label.textContent = nextExam ? `下一節考科：${nextExam.name}` : "休息時段";
+                subject.className = "text-3xl sm:text-4xl font-black text-emerald-900";
+                subject.textContent = activeItem.name || "下課休息";
+                timeRange.className = "mt-1 text-xl sm:text-2xl font-bold text-emerald-800 tabular-nums";
+                timeRange.textContent = `${activeItem.start} ～ ${activeItem.end}`;
+            } else if (examsOnly.length > 0 && nowMinutes < timeToMinutes(examsOnly[0].start)) {
+                // 第一節開考前的準備時間（天空藍）
+                const firstExam = examsOnly[0];
+                card.className = "w-full max-w-xl rounded-2xl px-6 py-4 bg-sky-50 border-2 border-sky-300 text-center transition-all duration-300";
+                dot.className = "w-3 h-3 rounded-full bg-sky-500 status-dot-pulse";
+                label.className = "text-sm sm:text-base font-bold tracking-wider text-sky-700";
+                label.textContent = "考前準備時間";
+                subject.className = "text-2xl sm:text-3xl font-black text-slate-800";
+                subject.textContent = `第一節：${firstExam.name}`;
+                timeRange.className = "mt-1 text-xl sm:text-2xl font-bold text-sky-800 tabular-nums";
+                timeRange.textContent = `${firstExam.start} ～ ${firstExam.end}`;
+            } else if (nextExam) {
+                // 兩節考試之間的空檔休息
+                card.className = "w-full max-w-xl rounded-2xl px-6 py-4 bg-emerald-50 border-2 border-emerald-300 text-center transition-all duration-300";
+                dot.className = "w-3 h-3 rounded-full bg-emerald-500 status-dot-pulse";
+                label.className = "text-sm sm:text-base font-bold tracking-wider text-emerald-700";
+                label.textContent = "下課休息時間";
+                subject.className = "text-2xl sm:text-3xl font-black text-emerald-900";
+                subject.textContent = `下一節：${nextExam.name}`;
+                timeRange.className = "mt-1 text-xl sm:text-2xl font-bold text-emerald-800 tabular-nums";
+                timeRange.textContent = `${nextExam.start} ～ ${nextExam.end}`;
+            } else {
+                // 今日所有考試皆已結束
+                card.className = "w-full max-w-xl rounded-2xl px-6 py-4 bg-slate-100 border-2 border-slate-200 text-center transition-all duration-300";
+                dot.className = "w-3 h-3 rounded-full bg-slate-400";
+                label.className = "text-sm sm:text-base font-bold tracking-wider text-slate-500";
+                label.textContent = "狀態通知";
+                subject.className = "text-2xl sm:text-3xl font-black text-slate-700";
+                subject.textContent = examsOnly.length > 0 ? "今日考試已全部結束" : "尚未設定今日考程";
+                timeRange.className = "mt-1 text-lg sm:text-xl font-bold text-slate-500";
+                timeRange.textContent = examsOnly.length > 0 ? "請靜候老師指示" : "請點擊右下角齒輪設定";
+            }
+        }
+
+        function renderRightScheduleList(sortedSchedule, nowMinutes) {
+            const listEl = document.getElementById("schedule-list-container");
+            if (!listEl) return;
+
+            if (sortedSchedule.length === 0) {
+                listEl.innerHTML = `
+                    <div class="text-center py-12 text-slate-400 font-bold text-xl">
+                        尚未設定今日考科，請點擊右下角 ⚙ 新增考程
+                    </div>
+                `;
+                return;
+            }
+
+            let html = "";
+            let examIndex = 0;
+
+            sortedSchedule.forEach((item) => {
+                const startM = timeToMinutes(item.start);
+                const endM = timeToMinutes(item.end);
+
+                let state = "upcoming"; // 'completed' | 'active' | 'upcoming'
+                if (nowMinutes >= endM) {
+                    state = "completed";
+                } else if (nowMinutes >= startM && nowMinutes < endM) {
+                    state = "active";
+                }
+
+                if (item.type === "exam") {
+                    examIndex++;
+                    if (state === "completed") {
+                        // 【已完成科目】：柔和灰藍底色 + 明確「已完成」標示，與未考科目清楚區隔
+                        html += `
+                        <div class="flex items-center justify-between px-5 py-4 rounded-2xl bg-slate-100/90 border border-slate-200/90 text-slate-400 transition-all">
+                            <div class="flex items-center gap-4">
+                                <span class="w-9 h-9 rounded-xl bg-slate-200/80 text-slate-500 font-extrabold text-base flex items-center justify-center">
+                                    ✓
+                                </span>
+                                <div>
+                                    <div class="text-2xl sm:text-3xl font-black text-slate-400 line-through decoration-slate-300 decoration-2">
+                                        ${escapeHtml(item.name)}
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3 sm:gap-4">
+                                <span class="text-xl sm:text-2xl font-bold text-slate-400 tabular-nums">
+                                    ${item.start} ～ ${item.end}
+                                </span>
+                                <span class="px-3 py-1 rounded-full bg-slate-200/90 text-slate-500 text-xs sm:text-sm font-bold whitespace-nowrap">
+                                    已完成
+                                </span>
+                            </div>
+                        </div>`;
+                    } else if (state === "active") {
+                        // 【進行中科目】：暖陽琥珀亮色框 + 醒目標籤
+                        html += `
+                        <div class="flex items-center justify-between px-5 py-5 rounded-2xl bg-amber-50 border-2 border-amber-400 shadow-md shadow-amber-100/60 transition-all">
+                            <div class="flex items-center gap-4">
+                                <span class="w-10 h-10 rounded-xl bg-amber-400 text-white font-black text-lg flex items-center justify-center shadow-sm">
+                                    ${examIndex}
+                                </span>
+                                <div class="text-3xl sm:text-4xl font-black text-slate-900">
+                                    ${escapeHtml(item.name)}
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3 sm:gap-4">
+                                <span class="text-2xl sm:text-3xl font-black text-amber-800 tabular-nums">
+                                    ${item.start} ～ ${item.end}
+                                </span>
+                                <span class="px-3.5 py-1.5 rounded-full bg-amber-500 text-white text-xs sm:text-sm font-extrabold whitespace-nowrap flex items-center gap-1.5 shadow-sm">
+                                    <span class="w-2 h-2 rounded-full bg-white status-dot-pulse"></span>
+                                    考試中
+                                </span>
+                            </div>
+                        </div>`;
+                    } else {
+                        // 【尚未開始科目】：純淨白底 + 清晰深色字體
+                        html += `
+                        <div class="flex items-center justify-between px-5 py-4 rounded-2xl bg-white border border-slate-200 hover:border-sky-300 shadow-xs transition-all">
+                            <div class="flex items-center gap-4">
+                                <span class="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 border border-sky-200/70 font-black text-base flex items-center justify-center">
+                                    ${examIndex}
+                                </span>
+                                <div class="text-2xl sm:text-3xl font-black text-slate-800">
+                                    ${escapeHtml(item.name)}
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3 sm:gap-4">
+                                <span class="text-xl sm:text-2xl font-bold text-slate-700 tabular-nums">
+                                    ${item.start} ～ ${item.end}
+                                </span>
+                                <span class="px-3 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200/60 text-xs sm:text-sm font-bold whitespace-nowrap">
+                                    尚未開始
+                                </span>
+                            </div>
+                        </div>`;
+                    }
+                } else {
+                    // 【休息時間列】：精巧輕盈的分隔列，不搶走考科視覺焦點
+                    if (state === "completed") {
+                        html += `
+                        <div class="flex items-center justify-between px-5 py-2 rounded-xl bg-slate-50/80 border border-dashed border-slate-200 text-slate-400 text-sm sm:text-base">
+                            <span class="font-bold flex items-center gap-2">
+                                <span>☕</span> ${escapeHtml(item.name || "下課休息")}
+                            </span>
+                            <span class="font-bold tabular-nums">${item.start} ～ ${item.end}（已結束）</span>
+                        </div>`;
+                    } else if (state === "active") {
+                        html += `
+                        <div class="flex items-center justify-between px-5 py-3 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-emerald-900 text-base sm:text-lg shadow-xs">
+                            <span class="font-black flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 status-dot-pulse"></span>
+                                ${escapeHtml(item.name || "下課休息")}（進行中）
+                            </span>
+                            <span class="font-black tabular-nums text-emerald-800">${item.start} ～ ${item.end}</span>
+                        </div>`;
+                    } else {
+                        html += `
+                        <div class="flex items-center justify-between px-5 py-2 rounded-xl bg-emerald-50/40 border border-dashed border-emerald-200/80 text-emerald-700 text-sm sm:text-base">
+                            <span class="font-bold flex items-center gap-2">
+                                <span>☕</span> ${escapeHtml(item.name || "下課休息")}
+                            </span>
+                            <span class="font-bold tabular-nums">${item.start} ～ ${item.end}</span>
+                        </div>`;
+                    }
+                }
+            });
+
+            listEl.innerHTML = html;
+        }
+
+        function applyHeaderInfo() {
+            document.getElementById("display-exam-title").textContent = appData.title || "段考日程看板";
+            document.getElementById("display-total").textContent = appData.total;
+            document.getElementById("display-present").textContent = appData.present;
+            document.getElementById("display-absent").textContent = appData.absent.trim() || "無";
+
+            const simBadge = document.getElementById("sim-badge");
+            if (simulatedTimeStr) {
+                simBadge.classList.remove("hidden");
+                simBadge.textContent = `⏱ 模擬時間預覽中 (${simulatedTimeStr})`;
+            } else {
+                simBadge.classList.add("hidden");
+            }
+        }
+
+        // ==========================================
+        // 4. 隱藏式設定面板互動邏輯
+        // ==========================================
+        function openSettingsModal() {
+            document.getElementById("input-title").value = appData.title;
+            document.getElementById("input-total").value = appData.total;
+            document.getElementById("input-present").value = appData.present;
+            document.getElementById("input-absent").value = appData.absent;
+            document.getElementById("input-sim-time").value = simulatedTimeStr;
+
+            const listContainer = document.getElementById("settings-schedule-list");
+            listContainer.innerHTML = "";
+
+            const sorted = [...appData.schedule].sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+            sorted.forEach(item => {
+                addScheduleRow(item.type, item.name, item.start, item.end);
+            });
+
+            const modal = document.getElementById("settings-modal");
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+        }
+
+        function closeSettingsModal() {
+            const modal = document.getElementById("settings-modal");
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+
+        function adjustCount(inputId, delta) {
+            const input = document.getElementById(inputId);
+            const currentVal = parseInt(input.value, 10) || 0;
+            const nextVal = Math.max(0, currentVal + delta);
+            input.value = nextVal;
+        }
+
+        function addScheduleRow(type = "exam", name = "", start = "", end = "") {
+            const listContainer = document.getElementById("settings-schedule-list");
+            
+            // 若未指定時間，自動根據上一列的結束時間推算預設時間，減少老師輸入負擔
+            if (!start || !end) {
+                const existingEnds = Array.from(listContainer.querySelectorAll(".row-end"))
+                    .map(el => el.value)
+                    .filter(Boolean);
+                if (existingEnds.length > 0) {
+                    const lastEnd = existingEnds[existingEnds.length - 1];
+                    start = lastEnd;
+                    const startMins = timeToMinutes(lastEnd);
+                    const duration = type === "exam" ? 40 : 15; // 國小段考通常 40 分鐘，下課 15 分鐘
+                    const endMins = startMins + duration;
+                    const eh = Math.floor(endMins / 60) % 24;
+                    const em = endMins % 60;
+                    end = `${String(eh).padStart(2, "0")}:${String(em).padStart(2, "0")}`;
+                } else {
+                    start = "08:40";
+                    end = type === "exam" ? "09:20" : "08:55";
+                }
+            }
+
+            const row = document.createElement("div");
+            row.className = "schedule-edit-row flex flex-wrap sm:flex-nowrap items-center gap-2 p-3 rounded-2xl bg-slate-50 border border-slate-200";
+            row.innerHTML = `
+                <select class="row-type px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700">
+                    <option value="exam" ${type === "exam" ? "selected" : ""}>📘 考科</option>
+                    <option value="break" ${type === "break" ? "selected" : ""}>☕ 休息</option>
+                </select>
+                <input type="text" class="row-name flex-1 min-w-[120px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-800" 
+                       value="${escapeHtml(name)}" placeholder="${type === 'exam' ? '輸入科目名稱（如：國語）' : '下課休息'}">
+                <div class="flex items-center gap-1.5">
+                    <input type="time" class="row-start px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700" value="${start}">
+                    <span class="text-slate-400 font-bold">～</span>
+                    <input type="time" class="row-end px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700" value="${end}">
+                </div>
+                <button type="button" onclick="this.closest('.schedule-edit-row').remove()" 
+                        title="刪除此列"
+                        class="w-9 h-9 rounded-xl bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 flex items-center justify-center font-bold cursor-pointer">
+                    ✕
+                </button>
+            `;
+            listContainer.appendChild(row);
+        }
+
+        function clearSimTime() {
+            document.getElementById("input-sim-time").value = "";
+        }
+
+        function resetToDefaultData() {
+            appData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+            simulatedTimeStr = "";
+            persistAppData();
+            openSettingsModal(); // 重新整理視窗內欄位
+        }
+
+        function saveAndApplySettings() {
+            const title = document.getElementById("input-title").value.trim() || "定期評量";
+            const total = parseInt(document.getElementById("input-total").value, 10) || 0;
+            const present = parseInt(document.getElementById("input-present").value, 10) || 0;
+            const absent = document.getElementById("input-absent").value.trim() || "無";
+            simulatedTimeStr = document.getElementById("input-sim-time").value;
+
+            const newSchedule = [];
+            document.querySelectorAll(".schedule-edit-row").forEach(row => {
+                const type = row.querySelector(".row-type").value;
+                const nameInput = row.querySelector(".row-name").value.trim();
+                const name = nameInput || (type === "break" ? "下課休息" : "未命名考科");
+                const start = row.querySelector(".row-start").value;
+                const end = row.querySelector(".row-end").value;
+
+                if (start && end) {
+                    newSchedule.push({ type, name, start, end });
+                }
+            });
+
+            appData = {
+                title,
+                total,
+                present,
+                absent,
+                schedule: newSchedule
+            };
+
+            persistAppData();
+            applyHeaderInfo();
+            lastRenderedMinuteKey = ""; // 強制立即重繪狀態與日程表
+            updateDashboard();
+            closeSettingsModal();
+        }
+
+        function escapeHtml(str) {
+            if (!str) return "";
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        // 點擊視窗外部背景關閉設定視窗
+        document.getElementById("settings-modal").addEventListener("click", function(e) {
+            if (e.target === this) {
+                closeSettingsModal();
+            }
+        });
+
+        // 鍵盤 Esc 關閉設定視窗
+        document.addEventListener("keydown", function(e) {
+            if (e.key === "Escape") {
+                closeSettingsModal();
+            }
+        });
+
+        // ==========================================
+        // 5. 初始化啟動
+        // ==========================================
+        window.addEventListener("DOMContentLoaded", () => {
+            buildClockFace();
+            applyHeaderInfo();
+            updateDashboard();
+            setInterval(updateDashboard, 1000);
+        });
+    </script>
+</body>
+</html>
