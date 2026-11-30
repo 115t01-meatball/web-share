@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中英文打字練習系統 | 師生互動版</title>
+    <!-- 引入 Tailwind CSS 進行快速且美觀的排版 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts (Noto Sans TC 與 Inter) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- 引入 FontAwesome 圖示庫 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #f8fafc;
+        }
+        /* 自訂閃爍游標動畫 */
+        @keyframes blink {
+            0%, 100% { border-color: #3b82f6; }
+            50% { border-color: transparent; }
+        }
+        .current-char {
+            border-bottom: 3px solid #3b82f6;
+            background-color: #eff6ff;
+            animation: blink 1s infinite;
+            border-radius: 2px;
+        }
+        /* 輸入錯誤時的震動動畫 */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            50% { transform: translateX(5px); }
+            75% { transform: translateX(-5px); }
+        }
+        .shake-error {
+            animation: shake 0.3s ease-in-out;
+            background-color: #fee2e2 !important;
+            border-color: #ef4444 !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-800">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-white shadow-sm border-b border-slate-200 sticky top-0 z-10">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-blue-600 text-white p-2 rounded-lg shadow-sm">
+                    <i class="fa-solid fa-keyboard text-xl"></i>
+                </div>
+                <h1 class="text-xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+                    中英文打字練習系統
+                </h1>
+            </div>
+            
+            <!-- 模式切換按鈕 -->
+            <div class="flex space-x-2 bg-slate-100 p-1 rounded-xl">
+                <button id="btn-student-mode" onclick="switchMode('student')" class="px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 bg-white text-blue-600 shadow-sm">
+                    <i class="fa-solid fa-user-graduate mr-1.5"></i>學生練習
+                </button>
+                <button id="btn-teacher-mode" onclick="switchMode('teacher')" class="px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 text-slate-600 hover:text-slate-900">
+                    <i class="fa-solid fa-chalkboard-user mr-1.5"></i>老師出題
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要內容區塊 -->
+    <main class="flex-grow max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <!-- 自訂訊息提示框 (取代 alert) -->
+        <div id="toast-message" class="fixed bottom-5 right-5 transform translate-y-20 opacity-0 transition-all duration-300 z-50 bg-slate-800 text-white px-5 py-3 rounded-xl shadow-lg flex items-center space-x-3">
+            <i id="toast-icon" class="fa-solid fa-circle-info text-blue-400"></i>
+            <span id="toast-text" class="text-sm font-medium">提示訊息</span>
+        </div>
+
+        <!-- ==================== 老師出題介面 ==================== -->
+        <section id="teacher-section" class="hidden space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-800">建立打字練習文章</h2>
+                        <p class="text-slate-500 text-sm mt-1">請輸入或貼上您希望學生練習的中英文文章，系統將自動產生專屬練習連結。</p>
+                    </div>
+                    <span class="bg-indigo-50 text-indigo-600 text-xs font-semibold px-3 py-1 rounded-full border border-indigo-100">
+                        老師端設定
+                    </span>
+                </div>
+
+                <!-- 預設範例快速填入 -->
+                <div class="mb-4 flex flex-wrap gap-2 items-center">
+                    <span class="text-xs text-slate-500 font-medium">快速填入範例：</span>
+                    <button onclick="fillSample('zh')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg transition">
+                        中文短文範例
+                    </button>
+                    <button onclick="fillSample('en')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg transition">
+                        英文短文範例
+                    </button>
+                    <button onclick="fillSample('mix')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg transition">
+                        中英夾雜範例
+                    </button>
+                </div>
+
+                <!-- 文章標題輸入 -->
+                <div class="mb-4">
+                    <label for="article-title-input" class="block text-sm font-semibold text-slate-700 mb-1">練習標題 (選填)</label>
+                    <input type="text" id="article-title-input" placeholder="例如：第一週中英文打字測驗" 
+                        class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition">
+                </div>
+
+                <!-- 文章內容輸入框 -->
+                <div class="mb-4">
+                    <div class="flex justify-between items-center mb-1">
+                        <label for="article-content-input" class="block text-sm font-semibold text-slate-700">練習文章內容 <span class="text-red-500">*</span></label>
+                        <span id="char-count" class="text-xs text-slate-400">目前字數：0 字</span>
+                    </div>
+                    <textarea id="article-content-input" rows="6" placeholder="請在此輸入練習文章內容（系統會自動忽略多餘的換行，轉換為標準空格以利打字）..." 
+                        class="w-full p-4 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition leading-relaxed"></textarea>
+                </div>
+
+                <!-- 計分規則設定 -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                    <div>
+                        <label for="points-correct" class="block text-xs font-semibold text-slate-600 mb-1">每字正確加分</label>
+                        <input type="number" id="points-correct" value="10" min="1" max="100" 
+                            class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                    </div>
+                    <div>
+                        <label for="points-penalty" class="block text-xs font-semibold text-slate-600 mb-1">每次錯誤扣分</label>
+                        <input type="number" id="points-penalty" value="5" min="0" max="100" 
+                            class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                    </div>
+                </div>
+
+                <!-- 產生連結按鈕 -->
+                <button onclick="generateShareLink()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-xl shadow-md hover:shadow-lg transition-all duration-200 flex items-center justify-center space-x-2">
+                    <i class="fa-solid fa-link"></i>
+                    <span>產生學生練習連結</span>
+                </button>
+
+                <!-- 分享連結顯示區塊 -->
+                <div id="share-link-container" class="hidden mt-6 p-5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3">
+                    <div class="flex items-center text-emerald-800 font-semibold text-sm">
+                        <i class="fa-solid fa-circle-check text-emerald-600 mr-2 text-base"></i>
+                        練習連結已成功產生！請複製下方連結分享給學生：
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input type="text" id="share-url-input" readonly 
+                            class="flex-grow px-3 py-2 bg-white border border-emerald-300 rounded-lg text-sm text-slate-600 select-all outline-none">
+                        <button onclick="copyShareLink()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition flex items-center justify-center shrink-0">
+                            <i class="fa-regular fa-copy mr-1.5"></i>複製連結
+                        </button>
+                        <button onclick="previewAsStudent()" class="bg-white hover:bg-slate-50 text-emerald-700 border border-emerald-300 px-4 py-2 rounded-lg text-sm font-medium transition flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-play mr-1.5"></i>立即測試
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== 學生練習介面 ==================== -->
+        <section id="student-section" class="space-y-6">
+            
+            <!-- 練習標題與狀態資訊列 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                    <div>
+                        <div class="flex items-center space-x-2">
+                            <span class="bg-blue-100 text-blue-700 text-xs font-bold px-2.5 py-0.5 rounded-md">練習題目</span>
+                            <h2 id="display-article-title" class="text-lg sm:text-xl font-bold text-slate-800">預設中英文綜合練習</h2>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">
+                            規則：依序輸入文字，正確得 <span id="rule-correct" class="font-bold text-emerald-600">+10</span> 分，錯誤扣 <span id="rule-penalty" class="font-bold text-red-500">-5</span> 分，必須輸入正確才能進入下一個字。
+                        </p>
+                    </div>
+                    <button onclick="resetPractice()" class="self-start sm:self-center text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-xl font-medium transition flex items-center">
+                        <i class="fa-solid fa-rotate-right mr-1.5"></i>重新開始
+                    </button>
+                </div>
+
+                <!-- 即時數據儀表板 -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mt-4">
+                    <!-- 計時器 -->
+                    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-100 flex items-center space-x-3">
+                        <div class="w-10 h-10 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                            <i class="fa-regular fa-clock text-lg"></i>
+                        </div>
+                        <div>
+                            <div class="text-xs text-slate-500 font-medium">作答時間</div>
+                            <div id="stat-time" class="text-lg font-bold text-slate-800 font-mono">00:00</div>
+                        </div>
+                    </div>
+
+                    <!-- 目前得分 -->
+                    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-100 flex items-center space-x-3">
+                        <div class="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-star text-lg"></i>
+                        </div>
+                        <div>
+                            <div class="text-xs text-slate-500 font-medium">目前得分</div>
+                            <div id="stat-score" class="text-lg font-bold text-emerald-600 font-mono">0</div>
+                        </div>
+                    </div>
+
+                    <!-- 累計扣分 -->
+                    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-100 flex items-center space-x-3">
+                        <div class="w-10 h-10 rounded-lg bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-circle-minus text-lg"></i>
+                        </div>
+                        <div>
+                            <div class="text-xs text-slate-500 font-medium">累計扣分</div>
+                            <div id="stat-deducted" class="text-lg font-bold text-red-500 font-mono">0</div>
+                        </div>
+                    </div>
+
+                    <!-- 完成進度 -->
+                    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-100 flex items-center space-x-3">
+                        <div class="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-bars-progress text-lg"></i>
+                        </div>
+                        <div>
+                            <div class="text-xs text-slate-500 font-medium">完成進度</div>
+                            <div id="stat-progress" class="text-lg font-bold text-indigo-600 font-mono">0%</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 文章顯示與打字區域 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8 space-y-6">
+                
+                <!-- 題目文字顯示框 -->
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">對照文章內容</span>
+                        <span id="current-target-hint" class="text-xs font-medium bg-blue-50 text-blue-700 px-2.5 py-1 rounded-md border border-blue-100">
+                            請輸入第一個字開始計時
+                        </span>
+                    </div>
+                    <div id="article-display-box" class="p-5 bg-slate-50 rounded-xl border border-slate-200 text-xl sm:text-2xl leading-relaxed tracking-wide select-none min-h-[140px] max-h-[280px] overflow-y-auto break-words">
+                        <!-- 動態生成的字元 span 會放在這裡 -->
+                    </div>
+                </div>
+
+                <!-- 學生實際打字輸入框 (支援中文輸入法組字) -->
+                <div>
+                    <label for="typing-input" class="block text-sm font-semibold text-slate-700 mb-2">
+                        請在此輸入框打字 <span class="text-xs font-normal text-slate-500">(支援注音、倉頡等中文輸入法，按 Enter 或空白鍵送出選字即可)</span>
+                    </label>
+                    <div class="relative">
+                        <input type="text" id="typing-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                            placeholder="點擊此處開始輸入文章文字..." 
+                            class="w-full text-xl p-4 rounded-xl border-2 border-blue-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-100 outline-none transition shadow-inner bg-white">
+                        
+                        <!-- 錯誤提示小標籤 -->
+                        <div id="error-badge" class="hidden absolute right-4 top-1/2 transform -translate-y-1/2 bg-red-100 text-red-600 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center">
+                            <i class="fa-solid fa-xmark mr-1"></i>輸入錯誤！請修正
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- ==================== 完成結算彈窗 (Modal) ==================== -->
+        <div id="result-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl transform transition-all scale-100 text-center space-y-6">
+                <!-- 獎盃圖示 -->
+                <div class="w-20 h-20 bg-amber-100 text-amber-500 rounded-full flex items-center justify-center mx-auto shadow-inner">
+                    <i class="fa-solid fa-trophy text-4xl"></i>
+                </div>
+                
+                <div>
+                    <h3 class="text-2xl font-bold text-slate-800">恭喜完成打字練習！</h3>
+                    <p class="text-slate-500 text-sm mt-1">以下是您本次的練習成績結算</p>
+                </div>
+
+                <!-- 成績詳細數據 -->
+                <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3">
+                    <div class="flex justify-between items-center py-1.5 border-b border-slate-200/70">
+                        <span class="text-slate-600 text-sm font-medium"><i class="fa-regular fa-clock mr-2 text-blue-500"></i>總作答時間</span>
+                        <span id="final-time" class="font-bold text-slate-800 text-lg font-mono">00:00</span>
+                    </div>
+                    <div class="flex justify-between items-center py-1.5 border-b border-slate-200/70">
+                        <span class="text-slate-600 text-sm font-medium"><i class="fa-solid fa-circle-minus mr-2 text-red-500"></i>總扣分分數</span>
+                        <span id="final-deducted" class="font-bold text-red-600 text-lg font-mono">0 分</span>
+                    </div>
+                    <div class="flex justify-between items-center py-1.5 border-b border-slate-200/70">
+                        <span class="text-slate-600 text-sm font-medium"><i class="fa-solid fa-gauge-high mr-2 text-indigo-500"></i>平均打字速度</span>
+                        <span id="final-wpm" class="font-bold text-indigo-600 text-lg font-mono">0 字/分</span>
+                    </div>
+                    <div class="flex justify-between items-center pt-1">
+                        <span class="text-slate-800 font-bold">最終總得分</span>
+                        <span id="final-score" class="font-extrabold text-emerald-600 text-2xl font-mono">0 分</span>
+                    </div>
+                </div>
+
+                <!-- 按鈕區 -->
+                <div class="flex gap-3">
+                    <button onclick="closeModalAndReset()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl shadow-md transition">
+                        <i class="fa-solid fa-rotate-right mr-1.5"></i>再練習一次
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- 頁尾 -->
+    <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400">
+        中英文打字練習系統 &copy; 2026 | 支援繁體中文輸入法組字偵測與即時連結分享
+    </footer>
+
+    <!-- ==================== JavaScript 核心邏輯 ==================== -->
+    <script>
+        /**
+         * 系統狀態與變數定義
+         */
+        const DEFAULT_ARTICLE = {
+            title: "中英文打字基礎練習",
+            content: "練習打字需要耐心與專注。Practice makes perfect! 每天花十分鐘練習，你的速度與準確率一定會大幅提升。",
+            correctPoints: 10,
+            penaltyPoints: 5
+        };
+
+        let currentConfig = { ...DEFAULT_ARTICLE };
+        let targetChars = [];      // 目標文章拆解後的字元陣列
+        let currentIndex = 0;      // 目前應該輸入的字元索引
+        let score = 0;             // 目前總得分
+        let deductedScore = 0;     // 累計扣分
+        let errorCount = 0;        // 錯誤次數
+        let startTime = null;      // 開始時間戳記
+        let timerInterval = null;  // 計時器 Interval
+        let elapsedSeconds = 0;    // 已經過秒數
+        let isComposing = false;   // 是否正在使用中文輸入法組字 (IME Composition)
+        let isFinished = false;    // 是否已完成練習
+
+        // DOM 元素快取
+        const elStudentSection = document.getElementById('student-section');
+        const elTeacherSection = document.getElementById('teacher-section');
+        const elBtnStudent = document.getElementById('btn-student-mode');
+        const elBtnTeacher = document.getElementById('btn-teacher-mode');
+        const elArticleDisplay = document.getElementById('article-display-box');
+        const elTypingInput = document.getElementById('typing-input');
+        const elErrorBadge = document.getElementById('error-badge');
+
+        /**
+         * 初始化應用程式
+         */
+        window.onload = function() {
+            parseUrlParameters();
+            setupEventListeners();
+            initPractice();
+        };
+
+        /**
+         * 解析網址參數 (檢查是否為老師分享的連結)
+         */
+        function parseUrlParameters() {
+            try {
+                const urlParams = new URLSearchParams(window.location.search);
+                const encodedData = urlParams.get('data');
+                
+                if (encodedData) {
+                    // 解碼 Base64 與 UTF-8 字串
+                    const jsonStr = decodeURIComponent(escape(atob(encodedData)));
+                    const parsed = JSON.parse(jsonStr);
+                    
+                    if (parsed && parsed.content && parsed.content.trim().length > 0) {
+                        currentConfig = {
+                            title: parsed.title || "老師指派打字練習",
+                            content: sanitizeText(parsed.content),
+                            correctPoints: parseInt(parsed.correctPoints) || 10,
+                            penaltyPoints: parseInt(parsed.penaltyPoints) >= 0 ? parseInt(parsed.penaltyPoints) : 5
+                        };
+                        // 同步更新老師端表單內容，方便老師修改
+                        document.getElementById('article-title-input').value = currentConfig.title;
+                        document.getElementById('article-content-input').value = currentConfig.content;
+                        document.getElementById('points-correct').value = currentConfig.correctPoints;
+                        document.getElementById('points-penalty').value = currentConfig.penaltyPoints;
+                        updateCharCount();
+                    }
+                }
+            } catch (error) {
+                console.error("解析分享連結失敗，載入預設文章：", error);
+                showToast("連結格式有誤，已為您載入預設練習文章", "warning");
+            }
+        }
+
+        /**
+         * 清理文章文字（將換行與連續空白轉為單一空格，去除首尾空白）
+         */
+        function sanitizeText(text) {
+            return text.replace(/\r?\n|\r/g, ' ').replace(/\s+/g, ' ').trim();
+        }
+
+        /**
+         * 綁定所有事件監聽器
+         */
+        function setupEventListeners() {
+            // 老師端文章字數統計
+            const articleInput = document.getElementById('article-content-input');
+            articleInput.addEventListener('input', updateCharCount);
+
+            // 中文輸入法組字狀態監聽 (極為重要，避免注音打到一半就被判定錯誤)
+            elTypingInput.addEventListener('compositionstart', () => {
+                isComposing = true;
+            });
+
+            elTypingInput.addEventListener('compositionend', (e) => {
+                isComposing = false;
+                // 組字完成後立即進行比對
+                handleInputValidation();
+            });
+
+            // 一般輸入事件監聽 (英文、數字、標點符號或貼上)
+            elTypingInput.addEventListener('input', (e) => {
+                if (!isComposing) {
+                    handleInputValidation();
+                }
+            });
+        }
+
+        /**
+         * 切換「學生練習」與「老師出題」模式
+         */
+        function switchMode(mode) {
+            if (mode === 'teacher') {
+                elTeacherSection.classList.remove('hidden');
+                elStudentSection.classList.add('hidden');
+                
+                elBtnTeacher.className = "px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 bg-white text-blue-600 shadow-sm";
+                elBtnStudent.className = "px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 text-slate-600 hover:text-slate-900";
+                
+                stopTimer();
+            } else {
+                elStudentSection.classList.remove('hidden');
+                elTeacherSection.classList.add('hidden');
+                
+                elBtnStudent.className = "px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 bg-white text-blue-600 shadow-sm";
+                elBtnTeacher.className = "px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 text-slate-600 hover:text-slate-900";
+                
+                elTypingInput.focus();
+            }
+        }
+
+        /**
+         * 老師端：快速填入範例文章
+         */
+        function fillSample(type) {
+            const titleEl = document.getElementById('article-title-input');
+            const contentEl = document.getElementById('article-content-input');
+            
+            if (type === 'zh') {
+                titleEl.value = "中文散文打字練習";
+                contentEl.value = "成功並非偶然，而是每天一點一滴累積的結果。保持專注與熱情，你就能克服眼前的困難。";
+            } else if (type === 'en') {
+                titleEl.value = "English Typing Practice";
+                contentEl.value = "The quick brown fox jumps over the lazy dog. Consistency is the key to mastering any new skill in life.";
+            } else if (type === 'mix') {
+                titleEl.value = "中英雙語混合測驗";
+                contentEl.value = "人工智慧 (AI) 正在改變我們的世界，學習程式設計與英文溝通能力變得越來越重要！";
+            }
+            updateCharCount();
+        }
+
+        /**
+         * 老師端：更新字數統計
+         */
+        function updateCharCount() {
+            const text = sanitizeText(document.getElementById('article-content-input').value);
+            document.getElementById('char-count').textContent = `目前字數：${text.length} 字`;
+        }
+
+        /**
+         * 老師端：產生分享連結
+         */
+        function generateShareLink() {
+            const title = document.getElementById('article-title-input').value.trim() || "中英文打字練習";
+            const rawContent = document.getElementById('article-content-input').value;
+            const content = sanitizeText(rawContent);
+            const correctPoints = parseInt(document.getElementById('points-correct').value) || 10;
+            const penaltyPoints = parseInt(document.getElementById('points-penalty').value);
+
+            if (!content) {
+                showToast("請先輸入練習文章內容！", "error");
+                document.getElementById('article-content-input').focus();
+                return;
+            }
+
+            const payload = {
+                title: title,
+                content: content,
+                correctPoints: correctPoints,
+                penaltyPoints: isNaN(penaltyPoints) ? 5 : penaltyPoints
+            };
+
+            try {
+                // 將 JSON 轉為 UTF-8 安全的 Base64 字串
+                const jsonStr = JSON.stringify(payload);
+                const encodedData = btoa(unescape(encodeURIComponent(jsonStr)));
+                
+                // 組合完整網址
+                const baseUrl = window.location.href.split('?')[0];
+                const shareUrl = `${baseUrl}?data=${encodedData}`;
+
+                document.getElementById('share-url-input').value = shareUrl;
+                document.getElementById('share-link-container').classList.remove('hidden');
+                
+                // 同步更新目前設定
+                currentConfig = payload;
+                showToast("專屬練習連結已產生！", "success");
+            } catch (e) {
+                console.error(e);
+                showToast("產生連結時發生錯誤，請檢查文章內容", "error");
+            }
+        }
+
+        /**
+         * 老師端：複製分享連結 (相容 iFrame 環境)
+         */
+        function copyShareLink() {
+            const urlInput = document.getElementById('share-url-input');
+            urlInput.select();
+            urlInput.setSelectionRange(0, 99999); // 支援行動裝置
+            
+            try {
+                document.execCommand('copy');
+                showToast("連結已複製到剪貼簿，快傳給學生吧！", "success");
+            } catch (err) {
+                showToast("複製失敗，請手動選取網址複製", "error");
+            }
+        }
+
+        /**
+         * 老師端：立即切換到學生模式測試剛剛建立的文章
+         */
+        function previewAsStudent() {
+            initPractice();
+            switchMode('student');
+        }
+
+        /**
+         * 學生端：初始化練習畫面與狀態
+         */
+        function initPractice() {
+            stopTimer();
+            
+            // 更新標題與規則顯示
+            document.getElementById('display-article-title').textContent = currentConfig.title;
+            document.getElementById('rule-correct').textContent = `+${currentConfig.correctPoints}`;
+            document.getElementById('rule-penalty').textContent = `-${currentConfig.penaltyPoints}`;
+
+            // 重置狀態變數
+            targetChars = Array.from(currentConfig.content); // 使用 Array.from 正確處理所有 Unicode 字元
+            currentIndex = 0;
+            score = 0;
+            deductedScore = 0;
+            errorCount = 0;
+            elapsedSeconds = 0;
+            startTime = null;
+            isFinished = false;
+
+            // 重置 UI
+            elTypingInput.value = '';
+            elTypingInput.disabled = false;
+            elTypingInput.classList.remove('shake-error');
+            elErrorBadge.classList.add('hidden');
+            
+            updateDashboard();
+            renderArticleDisplay();
+            updateTargetHint();
+        }
+
+        /**
+         * 學生端：重新開始練習
+         */
+        function resetPractice() {
+            initPractice();
+            elTypingInput.focus();
+            showToast("練習已重置，請重新開始輸入", "info");
+        }
+
+        /**
+         * 渲染文章顯示區 (標記已完成、目前目標、未完成字元)
+         */
+        function renderArticleDisplay() {
+            elArticleDisplay.innerHTML = '';
+            
+            targetChars.forEach((char, index) => {
+                const span = document.createElement('span');
+                // 若為空白鍵，顯示微小的視覺符號讓學生知道這裡有空格
+                span.textContent = char === ' ' ? '␣' : char;
+                span.className = 'inline-block px-0.5 transition-colors duration-150 ';
+
+                if (index < currentIndex) {
+                    // 已正確輸入的字元
+                    span.className += char === ' ' ? 'text-emerald-400 opacity-50' : 'text-emerald-600 font-medium';
+                } else if (index === currentIndex) {
+                    // 目前正在等待輸入的字元
+                    span.className += 'current-char text-blue-600 font-bold px-1';
+                    span.id = 'active-char-span';
+                } else {
+                    // 尚未輸入的字元
+                    span.className += char === ' ' ? 'text-slate-300' : 'text-slate-700';
+                }
+
+                elArticleDisplay.appendChild(span);
+            });
+
+            // 自動捲動讓目前字元保持在可視範圍內
+            const activeSpan = document.getElementById('active-char-span');
+            if (activeSpan) {
+                activeSpan.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }
+
+        /**
+         * 更新上方目標字元提示
+         */
+        function updateTargetHint() {
+            const hintEl = document.getElementById('current-target-hint');
+            if (currentIndex >= targetChars.length) {
+                hintEl.textContent = "已完成所有文字！";
+                return;
+            }
+            const targetChar = targetChars[currentIndex];
+            const displayChar = targetChar === ' ' ? '空白鍵 (Space)' : `「 ${targetChar} 」`;
+            hintEl.innerHTML = `目前目標字元：<strong class="text-blue-800">${displayChar}</strong> (${currentIndex + 1}/${targetChars.length})`;
+        }
+
+        /**
+         * 核心比對邏輯：驗證學生輸入的文字
+         */
+        function handleInputValidation() {
+            if (isFinished) return;
+
+            const inputVal = elTypingInput.value;
+            if (!inputVal) return; // 若輸入框為空則不處理
+
+            // 第一次輸入時啟動計時器
+            if (!startTime) {
+                startTimer();
+            }
+
+            // 取得學生輸入的第一個字元進行比對 (支援連續快速打字)
+            const inputChars = Array.from(inputVal);
+            
+            for (let i = 0; i < inputChars.length; i++) {
+                if (currentIndex >= targetChars.length) break;
+
+                const typedChar = inputChars[i];
+                const expectedChar = targetChars[currentIndex];
+
+                if (typedChar === expectedChar) {
+                    // ✅ 輸入正確
+                    score += currentConfig.correctPoints;
+                    currentIndex++;
+                    
+                    // 移除錯誤樣式
+                    elTypingInput.classList.remove('shake-error');
+                    elErrorBadge.classList.add('hidden');
+                } else {
+                    // ❌ 輸入錯誤
+                    errorCount++;
+                    deductedScore += currentConfig.penaltyPoints;
+                    score -= currentConfig.penaltyPoints;
+
+                    // 觸發錯誤視覺回饋 (震動與紅色提示)
+                    triggerErrorFeedback();
+                    
+                    // 清空輸入框，要求學生重新輸入正確的字 (不推進 currentIndex)
+                    elTypingInput.value = '';
+                    updateDashboard();
+                    return; // 中斷後續字元處理，必須先改對這個字
+                }
+            }
+
+            // 清空輸入框準備接收下一個字
+            elTypingInput.value = '';
+            
+            // 更新畫面狀態
+            updateDashboard();
+            renderArticleDisplay();
+            updateTargetHint();
+
+            // 檢查是否全部完成
+            if (currentIndex >= targetChars.length) {
+                completePractice();
+            }
+        }
+
+        /**
+         * 觸發錯誤震動與提示效果
+         */
+        function triggerErrorFeedback() {
+            elTypingInput.classList.remove('shake-error');
+            void elTypingInput.offsetWidth; // 強制瀏覽器重繪以重新觸發動畫
+            elTypingInput.classList.add('shake-error');
+            elErrorBadge.classList.remove('hidden');
+        }
+
+        /**
+         * 啟動計時器
+         */
+        function startTimer() {
+            startTime = Date.now();
+            timerInterval = setInterval(() => {
+                elapsedSeconds = Math.floor((Date.now() - startTime) / 1000);
+                document.getElementById('stat-time').textContent = formatTime(elapsedSeconds);
+            }, 250);
+        }
+
+        /**
+         * 停止計時器
+         */
+        function stopTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        }
+
+        /**
+         * 格式化秒數為 MM:SS
+         */
+        function formatTime(totalSeconds) {
+            const mins = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+            const secs = (totalSeconds % 60).toString().padStart(2, '0');
+            return `${mins}:${secs}`;
+        }
+
+        /**
+         * 更新即時數據儀表板
+         */
+        function updateDashboard() {
+            document.getElementById('stat-score').textContent = score;
+            document.getElementById('stat-deducted').textContent = deductedScore;
+            
+            const progress = targetChars.length > 0 
+                ? Math.round((currentIndex / targetChars.length) * 100) 
+                : 0;
+            document.getElementById('stat-progress').textContent = `${progress}%`;
+        }
+
+        /**
+         * 完成練習結算
+         */
+        function completePractice() {
+            isFinished = true;
+            stopTimer();
+            elTypingInput.disabled = true;
+
+            // 計算最終精確時間 (至少算 1 秒避免除以零)
+            const finalSeconds = startTime ? Math.max(1, Math.round((Date.now() - startTime) / 1000)) : 1;
+            const formattedTime = formatTime(finalSeconds);
+            
+            // 計算平均每分鐘字數 (CPM / WPM)
+            const charsPerMin = Math.round((targetChars.length / finalSeconds) * 60);
+
+            // 填入結算彈窗數據
+            document.getElementById('final-time').textContent = formattedTime;
+            document.getElementById('final-deducted').textContent = `-${deductedScore} 分 (錯誤 ${errorCount} 次)`;
+            document.getElementById('final-wpm').textContent = `${charsPerMin} 字/分`;
+            document.getElementById('final-score').textContent = `${score} 分`;
+
+            // 顯示結算彈窗
+            document.getElementById('result-modal').classList.remove('hidden');
+        }
+
+        /**
+         * 關閉結算彈窗並重新開始
+         */
+        function closeModalAndReset() {
+            document.getElementById('result-modal').classList.add('hidden');
+            resetPractice();
+        }
+
+        /**
+         * 顯示右下角 Toast 提示訊息 (取代 alert)
+         */
+        let toastTimeout = null;
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast-message');
+            const icon = document.getElementById('toast-icon');
+            const text = document.getElementById('toast-text');
+
+            text.textContent = message;
+
+            // 設定圖示顏色
+            if (type === 'success') {
+                icon.className = 'fa-solid fa-circle-check text-emerald-400';
+            } else if (type === 'error') {
+                icon.className = 'fa-solid fa-circle-exclamation text-red-400';
+            } else if (type === 'warning') {
+                icon.className = 'fa-solid fa-triangle-exclamation text-amber-400';
+            } else {
+                icon.className = 'fa-solid fa-circle-info text-blue-400';
+            }
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
